@@ -288,14 +288,78 @@ function closeModal() {
     document.getElementById('pw-local-modal')?.classList.remove('pw-open');
 }
 
+function normalizeRawAnimeList(rawList) {
+    const ASSET_HOST = 'https://pwimg.0vo.pro/';
+    const SITE_HOST = 'https://posewear.pages.dev/';
+    const catCounts = {};
+    const items = rawList.map((it) => {
+        const cat = String(it.cat || '未分类').replace(/[\\/:*?"<>|]+/g, '_').trim() || '未分类';
+        catCounts[cat] = (catCounts[cat] || 0) + 1;
+        const t = it.t || '';
+        const m = it.m || '';
+        const o = it.o || '';
+        const remote = it.ext
+            ? (t || m || o)
+            : (t ? ASSET_HOST + t.replace(/^\/+/, '') : (m ? SITE_HOST + m.replace(/^\/+/, '') : ''));
+        return {
+            id: it.id || '',
+            cat,
+            ti: it.ti || '',
+            zh: it.zh || '',
+            kw: it.kw || '',
+            en: it.en || '',
+            img: '',
+            url: remote,
+        };
+    });
+    return {
+        total: items.length,
+        categories: Object.entries(catCounts).map(([name, count]) => ({ name, count })),
+        items,
+    };
+}
+
+async function fetchRemoteAnimeCatalog() {
+    const site = 'https://posewear.pages.dev/';
+    const homeRes = await fetch(site);
+    if (!homeRes.ok) throw new Error(`远端主页加载失败 HTTP ${homeRes.status}`);
+    const html = await homeRes.text();
+    const appMatch = html.match(/<script\b[^>]*\bsrc=["']((?:\/assets\/app\.[a-f0-9]+|\/?app)\.js)["']/);
+    let animeUrl = new URL('anime.json', site).href;
+    if (appMatch) {
+        const appRes = await fetch(new URL(appMatch[1], site).href);
+        if (appRes.ok) {
+            const appJs = await appRes.text();
+            const jsonMatch = appJs.match(/["']((?:\/assets\/)?anime(?:\.[a-f0-9]+)?\.json)["']/);
+            if (jsonMatch) animeUrl = new URL(jsonMatch[1], site).href;
+        }
+    }
+    const dataRes = await fetch(animeUrl);
+    if (!dataRes.ok) throw new Error(`远端目录加载失败 HTTP ${dataRes.status}`);
+    const raw = await dataRes.json();
+    const list = Array.isArray(raw) ? raw : (raw.items || []);
+    return normalizeRawAnimeList(list);
+}
+
+async function loadCatalog(modal) {
+    const stat = modal.querySelector('.pw-stat');
+    // 1. 优先尝试本地 data/anime_catalog.json
+    try {
+        const res = await fetch(CATALOG_URL);
+        if (res.ok) return await res.json();
+    } catch { /* fallback to remote */ }
+
+    // 2. 兜底：从 PoseWear 线上自动拉取最新动漫服装目录
+    if (stat) stat.textContent = '本地目录未配置，正在从线上自动拉取 1760 套服装目录...';
+    return await fetchRemoteAnimeCatalog();
+}
+
 async function openModal() {
     const modal = ensureModal();
     modal.classList.add('pw-open');
     if (!catalog) {
         try {
-            const res = await fetch(CATALOG_URL);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            catalog = await res.json();
+            catalog = await loadCatalog(modal);
             renderCategories(modal);
             renderGrid(modal);
         } catch (err) {
