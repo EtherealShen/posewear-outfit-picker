@@ -6,12 +6,14 @@ const DEFAULT_LOCAL_ASSETS = new URL('assets/', MODULE_URL).href;
 const PAGE_SIZE = 48;
 
 const DEFAULTS = {
-    insertMode: 'zh_kw',         // zh_kw | zh_only | kw_only | en_only
+    insertMode: 'wb_req',        // wb_req | zh_kw | zh_only | kw_only | en_only
     closeAfterInject: false,
     showQuickButton: true,
     preferLocalImages: true,
     customImageBase: '',         // 可选：自定义本地图片服务 URL，如 http://127.0.0.1:8787/
 };
+const REQ_PREFIX = 'Request: 参考';
+const REQ_SUFFIX = '的服装描述，并确保人物和对应服装关系不出错。';
 
 const ctx = () => SillyTavern.getContext();
 let S;
@@ -79,8 +81,45 @@ function injectToInput(item) {
         notify('未找到输入框 (#send_textarea)', 'error');
         return;
     }
-    const text = formatInjection(item);
     const cur = ta.value || '';
+
+    if (S.insertMode === 'wb_req') {
+        const code = (item.id || item.ti || '').trim();
+        if (!code) {
+            notify('该服装缺少编号关键词', 'warning');
+            return;
+        }
+        const escapedPrefix = REQ_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const escapedSuffix = REQ_SUFFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(`(${escapedPrefix})([^\\n]*?)(${escapedSuffix})`);
+        const m = cur.match(re);
+        if (m) {
+            const existing = m[2].split('、').map((s) => s.trim()).filter(Boolean);
+            if (existing.includes(code)) {
+                notify(`「${code}」已经引入过了`, 'info');
+                return;
+            }
+            existing.push(code);
+            ta.value = cur.replace(re, `${REQ_PREFIX}${existing.join('、')}${REQ_SUFFIX}`);
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+            ta.focus();
+            try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch { /* ignore */ }
+            if (S.closeAfterInject) closeModal();
+            notify(`已合并注入：${code}（${item.ti || ''}）`);
+            return;
+        }
+        const line = `${REQ_PREFIX}${code}${REQ_SUFFIX}`;
+        const sep = cur.trim().length > 0 ? '\n' : '';
+        ta.value = cur + sep + line;
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        ta.focus();
+        try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch { /* ignore */ }
+        if (S.closeAfterInject) closeModal();
+        notify(`已注入：${code}（${item.ti || ''}）`);
+        return;
+    }
+
+    const text = formatInjection(item);
     const sep = cur.trim().length > 0 ? '\n' : '';
     ta.value = cur + sep + text;
     ta.dispatchEvent(new Event('input', { bubbles: true }));
@@ -218,6 +257,7 @@ function ensureModal() {
           <div class="pw-title"><i class="fa-solid fa-shirt"></i><span>PoseWear 动漫服装库</span></div>
           <input type="text" class="pw-search" placeholder="搜索服装名、中文描述、英文关键词或编号..." />
           <select class="pw-mode-select" title="点击卡片时的注入格式">
+            <option value="wb_req">注入：世界书编号模板（可合并）</option>
             <option value="zh_kw">注入：中文描述 + 关键词</option>
             <option value="zh_only">注入：仅中文描述</option>
             <option value="kw_only">注入：仅关键词</option>
@@ -385,6 +425,7 @@ function settingsHtml() {
       <label class="flex-container" style="margin-top:8px;align-items:center;gap:8px;">
         <span>默认注入格式</span>
         <select id="pw_set_mode" class="text_pole" style="flex:1;">
+          <option value="wb_req">世界书编号模板（可合并）</option>
           <option value="zh_kw">中文描述 + 关键词</option>
           <option value="zh_only">仅中文描述</option>
           <option value="kw_only">仅关键词</option>
