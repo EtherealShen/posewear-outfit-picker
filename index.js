@@ -359,6 +359,36 @@ function normalizeRawAnimeList(rawList) {
     };
 }
 
+async function fetchRemoteKisegaeningyou() {
+    const curRes = await fetch('https://assets.quicktagcloud.com/data/v2/current.json');
+    if (!curRes.ok) return [];
+    const cur = await curRes.json();
+    const rel = cur.release || '';
+    if (!rel) return [];
+    const dataUrl = `https://assets.quicktagcloud.com/data/v2/releases/${rel}/kisegaeningyou.json`;
+    const res = await fetch(dataUrl);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const entries = Array.isArray(data.entries) ? data.entries : [];
+    const imgBase = 'https://assets.quicktagcloud.com/images/kisegaeningyou/';
+    return entries.map((e, idx) => {
+        const num = String(idx + 1).padStart(4, '0');
+        const code = `KIS-${num}`;
+        const rawTags = String(e.tags || '').trim().replace(/,+$/, '');
+        const imgName = e.image || `kisegaeningyou-${num}.jpg`;
+        return {
+            id: code,
+            cat: '更衣人偶',
+            ti: e.title || `更衣人偶 ${num}`,
+            zh: rawTags,
+            kw: rawTags,
+            en: rawTags,
+            img: `更衣人偶/${code}.jpg`,
+            url: imgBase + imgName,
+        };
+    });
+}
+
 async function fetchRemoteAnimeCatalog() {
     const site = 'https://posewear.pages.dev/';
     const homeRes = await fetch(site);
@@ -374,11 +404,20 @@ async function fetchRemoteAnimeCatalog() {
             if (jsonMatch) animeUrl = new URL(jsonMatch[1], site).href;
         }
     }
-    const dataRes = await fetch(animeUrl);
+    const [dataRes, kisItems] = await Promise.all([
+        fetch(animeUrl),
+        fetchRemoteKisegaeningyou().catch(() => []),
+    ]);
     if (!dataRes.ok) throw new Error(`远端目录加载失败 HTTP ${dataRes.status}`);
     const raw = await dataRes.json();
     const list = Array.isArray(raw) ? raw : (raw.items || []);
-    return normalizeRawAnimeList(list);
+    const base = normalizeRawAnimeList(list);
+    if (kisItems.length) {
+        base.items = base.items.concat(kisItems);
+        base.total = base.items.length;
+        base.categories.push({ name: '更衣人偶', count: kisItems.length });
+    }
+    return base;
 }
 
 async function loadCatalog(modal) {
@@ -389,8 +428,8 @@ async function loadCatalog(modal) {
         if (res.ok) return await res.json();
     } catch { /* fallback to remote */ }
 
-    // 2. 兜底：从 PoseWear 线上自动拉取最新动漫服装目录
-    if (stat) stat.textContent = '本地目录未配置，正在从线上自动拉取 1760 套服装目录...';
+    // 2. 兜底：从 PoseWear + 更衣人偶线上自动拉取全部服装目录
+    if (stat) stat.textContent = '本地目录未配置，正在从线上自动拉取 2190 套服装目录...';
     return await fetchRemoteAnimeCatalog();
 }
 
@@ -420,7 +459,7 @@ function settingsHtml() {
     </div>
     <div class="inline-drawer-content">
       <div class="flex-container">
-        <div id="pw_open_btn" class="menu_button"><i class="fa-solid fa-shirt"></i> 打开服装库 (1760)</div>
+        <div id="pw_open_btn" class="menu_button"><i class="fa-solid fa-shirt"></i> 打开服装库 (2190)</div>
       </div>
       <label class="flex-container" style="margin-top:8px;align-items:center;gap:8px;">
         <span>默认注入格式</span>
@@ -489,7 +528,7 @@ function addMenuEntries() {
         item.id = 'pw_menu_btn';
         item.className = 'list-group-item flex-container flexGap5 interactable';
         item.tabIndex = 0;
-        item.innerHTML = '<div class="fa-solid fa-shirt extensionsMenuExtensionButton"></div><span>动漫服装库 (1760)</span>';
+        item.innerHTML = '<div class="fa-solid fa-shirt extensionsMenuExtensionButton"></div><span>动漫服装库 (2190)</span>';
         item.addEventListener('click', () => openModal());
         menu.appendChild(item);
     }
