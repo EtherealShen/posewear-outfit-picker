@@ -2,6 +2,7 @@ const MODULE = 'posewearOutfitPicker';
 const LOG = '[PoseWear服装库]';
 const MODULE_URL = new URL('.', import.meta.url).href;
 const CATALOG_URL = new URL('data/anime_catalog.json', MODULE_URL).href;
+const KIS_CATALOG_URL = new URL('data/kisegaeningyou.json', MODULE_URL).href;
 const DEFAULT_LOCAL_ASSETS = new URL('assets/', MODULE_URL).href;
 const PAGE_SIZE = 48;
 
@@ -360,33 +361,15 @@ function normalizeRawAnimeList(rawList) {
 }
 
 async function fetchRemoteKisegaeningyou() {
-    const curRes = await fetch('https://assets.quicktagcloud.com/data/v2/current.json');
-    if (!curRes.ok) return [];
-    const cur = await curRes.json();
-    const rel = cur.release || '';
-    if (!rel) return [];
-    const dataUrl = `https://assets.quicktagcloud.com/data/v2/releases/${rel}/kisegaeningyou.json`;
-    const res = await fetch(dataUrl);
-    if (!res.ok) return [];
-    const data = await res.json();
-    const entries = Array.isArray(data.entries) ? data.entries : [];
-    const imgBase = 'https://assets.quicktagcloud.com/images/kisegaeningyou/';
-    return entries.map((e, idx) => {
-        const num = String(idx + 1).padStart(4, '0');
-        const code = `KIS-${num}`;
-        const rawTags = String(e.tags || '').trim().replace(/,+$/, '');
-        const imgName = e.image || `kisegaeningyou-${num}.jpg`;
-        return {
-            id: code,
-            cat: '更衣人偶',
-            ti: e.title || `更衣人偶 ${num}`,
-            zh: rawTags,
-            kw: rawTags,
-            en: rawTags,
-            img: `更衣人偶/${code}.jpg`,
-            url: imgBase + imgName,
-        };
-    });
+    // 优先读取随扩展同源分发的 data/kisegaeningyou.json（无跨域限制且带中文名）
+    try {
+        const localRes = await fetch(KIS_CATALOG_URL);
+        if (localRes.ok) {
+            const arr = await localRes.json();
+            if (Array.isArray(arr) && arr.length) return arr;
+        }
+    } catch { /* ignore */ }
+    return [];
 }
 
 async function fetchRemoteAnimeCatalog() {
