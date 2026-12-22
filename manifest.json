@@ -1,0 +1,12 @@
+{
+    "display_name": "PoseWear 动漫服装库 · 快捷注入",
+    "loading_order": 100,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "EtherealShen",
+    "version": "1.0.0",
+    "homePage": "https://github.com/EtherealShen/posewear-outfit-picker",
+    "auto_update": false
+}
