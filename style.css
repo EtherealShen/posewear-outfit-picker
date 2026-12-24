@@ -48,6 +48,56 @@
   white-space: nowrap;
 }
 
+.pw-tabs {
+  display: inline-flex;
+  gap: 4px;
+  background: rgba(0, 0, 0, 0.28);
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.pw-tab-btn {
+  padding: 5px 11px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pw-tab-btn.active {
+  background: #ff2442;
+  color: #fff;
+  font-weight: 600;
+}
+
+.pw-angle-bar {
+  display: flex;
+  gap: 3px;
+  padding: 5px 7px 0;
+  flex-wrap: wrap;
+}
+
+.pw-angle-chip {
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.pw-angle-chip.active {
+  background: #ff2442;
+  border-color: #ff2442;
+  color: #fff;
+  font-weight: 600;
+}
+
 .pw-search {
   flex: 1;
   min-width: 180px;

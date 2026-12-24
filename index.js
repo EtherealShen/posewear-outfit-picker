@@ -3,6 +3,7 @@ const LOG = '[PoseWear服装库]';
 const MODULE_URL = new URL('.', import.meta.url).href;
 const CATALOG_URL = new URL('data/anime_catalog.json', MODULE_URL).href;
 const KIS_CATALOG_URL = new URL('data/kisegaeningyou.json', MODULE_URL).href;
+const POSE_CATALOG_URL = new URL('data/depth_poses.json', MODULE_URL).href;
 const DEFAULT_LOCAL_ASSETS = new URL('assets/', MODULE_URL).href;
 const PAGE_SIZE = 48;
 
@@ -15,11 +16,15 @@ const DEFAULTS = {
 };
 const REQ_PREFIX = 'Request: 参考';
 const REQ_SUFFIX = '的服装描述，并确保人物和对应服装关系不出错。';
+const POSE_REQ_PREFIX = 'Request: 参考';
+const POSE_REQ_SUFFIX = '的姿势描述，并确保人物动作与视角准确还原。';
 
 const ctx = () => SillyTavern.getContext();
 let S;
 
+let activeTab = 'outfit'; // 'outfit' | 'pose'
 let catalog = null;
+let poseCatalog = null;
 let activeCat = '全部';
 let searchQuery = '';
 let currentPage = 1;
@@ -76,22 +81,26 @@ function formatInjection(item) {
     return parts.join('\n');
 }
 
-function injectToInput(item) {
+function injectToInput(item, selectedAngle = null) {
     const ta = document.getElementById('send_textarea');
     if (!ta) {
         notify('未找到输入框 (#send_textarea)', 'error');
         return;
     }
     const cur = ta.value || '';
+    const isPose = activeTab === 'pose';
 
     if (S.insertMode === 'wb_req') {
-        const code = (item.id || item.ti || '').trim();
-        if (!code) {
-            notify('该服装缺少编号关键词', 'warning');
+        const baseCode = (item.id || item.ti || '').trim();
+        if (!baseCode) {
+            notify('该条目缺少编号关键词', 'warning');
             return;
         }
-        const escapedPrefix = REQ_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const escapedSuffix = REQ_SUFFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const code = (isPose && selectedAngle?.zh) ? `${baseCode}(${selectedAngle.zh})` : baseCode;
+        const prefix = isPose ? POSE_REQ_PREFIX : REQ_PREFIX;
+        const suffix = isPose ? POSE_REQ_SUFFIX : REQ_SUFFIX;
+        const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const escapedSuffix = suffix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const re = new RegExp(`(${escapedPrefix})([^\\n]*?)(${escapedSuffix})`);
         const m = cur.match(re);
         if (m) {
@@ -101,7 +110,7 @@ function injectToInput(item) {
                 return;
             }
             existing.push(code);
-            ta.value = cur.replace(re, `${REQ_PREFIX}${existing.join('、')}${REQ_SUFFIX}`);
+            ta.value = cur.replace(re, `${prefix}${existing.join('、')}${suffix}`);
             ta.dispatchEvent(new Event('input', { bubbles: true }));
             ta.focus();
             try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch { /* ignore */ }
@@ -109,7 +118,7 @@ function injectToInput(item) {
             notify(`已合并注入：${code}（${item.ti || ''}）`);
             return;
         }
-        const line = `${REQ_PREFIX}${code}${REQ_SUFFIX}`;
+        const line = `${prefix}${code}${suffix}`;
         const sep = cur.trim().length > 0 ? '\n' : '';
         ta.value = cur + sep + line;
         ta.dispatchEvent(new Event('input', { bubbles: true }));
@@ -120,7 +129,10 @@ function injectToInput(item) {
         return;
     }
 
-    const text = formatInjection(item);
+    let text = formatInjection(item);
+    if (isPose && selectedAngle) {
+        text += `\n视角：${selectedAngle.zh}${selectedAngle.en ? ` (${selectedAngle.en})` : ''}`;
+    }
     const sep = cur.trim().length > 0 ? '\n' : '';
     ta.value = cur + sep + text;
     ta.dispatchEvent(new Event('input', { bubbles: true }));
@@ -146,10 +158,15 @@ function resolveImageUrls(item) {
     return { primary: remoteUrl || localUrl, fallback: localUrl };
 }
 
+function activeCatalogData() {
+    return activeTab === 'pose' ? poseCatalog : catalog;
+}
+
 function getFilteredItems() {
-    if (!catalog) return [];
+    const data = activeCatalogData();
+    if (!data) return [];
     const q = searchQuery.trim().toLowerCase();
-    return catalog.items.filter((it) => {
+    return data.items.filter((it) => {
         if (activeCat !== '全部' && it.cat !== activeCat) return false;
         if (!q) return true;
         return (
@@ -157,20 +174,22 @@ function getFilteredItems() {
             (it.zh && it.zh.toLowerCase().includes(q)) ||
             (it.kw && it.kw.toLowerCase().includes(q)) ||
             (it.en && it.en.toLowerCase().includes(q)) ||
-            (it.id && it.id.toLowerCase().includes(q))
+            (it.id && it.id.toLowerCase().includes(q)) ||
+            (it.sub && it.sub.toLowerCase().includes(q))
         );
     });
 }
 
 function renderCategories(modal) {
     const box = modal.querySelector('.pw-cats');
-    if (!box || !catalog) return;
+    const data = activeCatalogData();
+    if (!box || !data) return;
     box.innerHTML = '';
 
     const allBtn = document.createElement('button');
     allBtn.type = 'button';
     allBtn.className = 'pw-cat-btn' + (activeCat === '全部' ? ' active' : '');
-    allBtn.textContent = `全部 (${catalog.total})`;
+    allBtn.textContent = `全部 (${data.total})`;
     allBtn.addEventListener('click', () => {
         activeCat = '全部';
         currentPage = 1;
@@ -179,7 +198,7 @@ function renderCategories(modal) {
     });
     box.appendChild(allBtn);
 
-    for (const c of catalog.categories) {
+    for (const c of data.categories) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'pw-cat-btn' + (activeCat === c.name ? ' active' : '');
@@ -213,33 +232,59 @@ function renderGrid(modal) {
     for (const it of slice) {
         const card = document.createElement('div');
         card.className = 'pw-card';
-        card.title = `${it.ti}\n${it.zh}\n关键词: ${it.kw}`;
+        const isPose = activeTab === 'pose' && Array.isArray(it.angles) && it.angles.length > 0;
+        let angleIdx = 0;
+        const curImgObj = isPose ? it.angles[0] : it;
+        const { primary, fallback } = resolveImageUrls(curImgObj);
 
-        const { primary, fallback } = resolveImageUrls(it);
+        card.title = `${it.ti}\n${it.zh}\n${it.en || it.kw || ''}`;
         card.innerHTML = `
           <div class="pw-thumb-wrap">
             <img loading="lazy" referrerpolicy="no-referrer" alt="${escapeHtml(it.ti || it.id)}" />
             <span class="pw-badge">${escapeHtml(it.cat)}</span>
           </div>
+          ${isPose ? '<div class="pw-angle-bar"></div>' : ''}
           <div class="pw-info">
             <div class="pw-card-title">${escapeHtml(it.ti || it.id)}</div>
             <div class="pw-card-desc">${escapeHtml(it.zh || it.kw || '')}</div>
           </div>
         `;
         const img = card.querySelector('img');
-        img.src = primary;
-        if (fallback && fallback !== primary) {
-            img.addEventListener('error', () => {
-                if (img.dataset.pwFallbackDone) return;
+        const applyImg = (obj) => {
+            const urls = resolveImageUrls(obj);
+            delete img.dataset.pwFallbackDone;
+            img.src = urls.primary;
+            img.onerror = () => {
+                if (img.dataset.pwFallbackDone || !urls.fallback || urls.fallback === urls.primary) return;
                 img.dataset.pwFallbackDone = '1';
-                img.src = fallback;
+                img.src = urls.fallback;
+            };
+        };
+        applyImg(curImgObj);
+
+        if (isPose) {
+            const bar = card.querySelector('.pw-angle-bar');
+            it.angles.forEach((ang, idx) => {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'pw-angle-chip' + (idx === 0 ? ' active' : '');
+                chip.textContent = ang.zh;
+                chip.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    angleIdx = idx;
+                    bar.querySelectorAll('.pw-angle-chip').forEach((b, bi) => b.classList.toggle('active', bi === idx));
+                    applyImg(ang);
+                });
+                bar.appendChild(chip);
             });
         }
-        card.addEventListener('click', () => injectToInput(it));
+
+        card.addEventListener('click', () => injectToInput(it, isPose ? it.angles[angleIdx] : null));
         grid.appendChild(card);
     }
 
-    stat.textContent = `当前匹配 ${items.length} 件服装 · 点击卡片即可注入输入框`;
+    const unit = activeTab === 'pose' ? '个深度姿势' : '件服装';
+    stat.textContent = `当前匹配 ${items.length} ${unit} · 点击卡片即可注入输入框`;
     pageInfo.textContent = `第 ${currentPage} / ${totalPages} 页`;
     prevBtn.disabled = currentPage <= 1;
     nextBtn.disabled = currentPage >= totalPages;
@@ -255,8 +300,12 @@ function ensureModal() {
     modal.innerHTML = `
       <div class="pw-dialog" role="dialog" aria-label="PoseWear 动漫服装库">
         <div class="pw-header">
-          <div class="pw-title"><i class="fa-solid fa-shirt"></i><span>PoseWear 动漫服装库</span></div>
-          <input type="text" class="pw-search" placeholder="搜索服装名、中文描述、英文关键词或编号..." />
+          <div class="pw-title"><i class="fa-solid fa-shirt"></i><span>PoseWear 图库</span></div>
+          <div class="pw-tabs">
+            <button type="button" class="pw-tab-btn active" data-tab="outfit">👗 动漫服装 (2190)</button>
+            <button type="button" class="pw-tab-btn" data-tab="pose">🧍 深度姿势 (288)</button>
+          </div>
+          <input type="text" class="pw-search" placeholder="搜索名称、中文描述、英文关键词或编号..." />
           <select class="pw-mode-select" title="点击卡片时的注入格式">
             <option value="wb_req">注入：世界书编号模板（可合并）</option>
             <option value="zh_kw">注入：中文描述 + 关键词</option>
@@ -282,6 +331,30 @@ function ensureModal() {
     `;
 
     document.body.appendChild(modal);
+
+    modal.querySelectorAll('.pw-tab-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const tab = btn.dataset.tab;
+            if (tab === activeTab) return;
+            activeTab = tab;
+            activeCat = '全部';
+            currentPage = 1;
+            modal.querySelectorAll('.pw-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+            if (tab === 'pose' && !poseCatalog) {
+                modal.querySelector('.pw-stat').textContent = '正在加载深度姿势库...';
+                try {
+                    const res = await fetch(POSE_CATALOG_URL);
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    poseCatalog = await res.json();
+                } catch (err) {
+                    modal.querySelector('.pw-stat').textContent = `加载深度姿势库失败: ${err.message}`;
+                    return;
+                }
+            }
+            renderCategories(modal);
+            renderGrid(modal);
+        });
+    });
 
     modal.querySelector('.pw-close-btn').addEventListener('click', closeModal);
     modal.addEventListener('click', (e) => {
